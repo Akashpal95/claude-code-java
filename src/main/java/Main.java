@@ -85,10 +85,10 @@ public class Main {
                         break;
                 }
             }
+        }else {
+            // TODO: Uncomment the line below to pass the first stage
+            System.out.print(response.choices().get(0).message().content().orElse(""));
         }
-
-        // TODO: Uncomment the line below to pass the first stage
-//         System.out.print(response.choices().get(0).message().content().orElse(""));
     }
 }
 
