@@ -1,3 +1,6 @@
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.core.JsonValue;
@@ -5,20 +8,22 @@ import com.openai.models.FunctionDefinition;
 import com.openai.models.FunctionParameters;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
+import com.openai.models.chat.completions.ChatCompletionMessageToolCall;
 import com.openai.models.chat.completions.ChatCompletionTool;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import javax.swing.text.html.Option;
+import java.io.IOException;
+import java.util.*;
 
 public class Main {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         if (args.length < 2 || !"-p".equals(args[0])) {
             System.err.println("Usage: program -p <prompt>");
             System.exit(1);
         }
 
         String prompt = args[1];
+//        String prompt = "What is the content of apple.py? Print exact file contents without backticks.";
 
         String apiKey = System.getenv("OPENROUTER_API_KEY");
         String baseUrl = System.getenv("OPENROUTER_BASE_URL");
@@ -65,7 +70,26 @@ public class Main {
         // You can use print statements as follows for debugging, they'll be visible when running tests.
         System.err.println("Logs from your program will appear here!");
 
+        Optional<List<ChatCompletionMessageToolCall>> OptTool = response.choices().get(0).message().toolCalls();
+        if(OptTool.isPresent()){
+            for(ChatCompletionMessageToolCall toolCall : OptTool.get()){
+                String functionName = toolCall.function().name();
+                switch (functionName){
+                    case "Read":
+                        ObjectMapper mapper = new ObjectMapper();
+                        JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
+                        String filename = toolCallArgs.findValue("parameter").textValue();
+                        System.out.println(FileReadToolCall.readFile(filename));
+
+                    default:
+                        break;
+                }
+            }
+        }
+
         // TODO: Uncomment the line below to pass the first stage
          System.out.print(response.choices().get(0).message().content().orElse(""));
     }
 }
+
+
