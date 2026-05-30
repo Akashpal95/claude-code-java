@@ -6,10 +6,7 @@ import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.core.JsonValue;
 import com.openai.models.FunctionDefinition;
 import com.openai.models.FunctionParameters;
-import com.openai.models.chat.completions.ChatCompletion;
-import com.openai.models.chat.completions.ChatCompletionCreateParams;
-import com.openai.models.chat.completions.ChatCompletionMessageToolCall;
-import com.openai.models.chat.completions.ChatCompletionTool;
+import com.openai.models.chat.completions.*;
 
 import javax.swing.text.html.Option;
 import java.io.IOException;
@@ -23,7 +20,9 @@ public class Main {
         }
 
         String prompt = args[1];
-//        String prompt = "What is the content of apple.py? Print exact file contents without backticks.";
+//        String prompt = "This is a simple python project.\n" +
+//                "- The starting point of this project is app/main.py.\n" +
+//                "- The file app/expiry.py contains chemical properties";
 
         String apiKey = System.getenv("OPENROUTER_API_KEY");
         String baseUrl = System.getenv("OPENROUTER_BASE_URL");
@@ -45,7 +44,7 @@ public class Main {
                         .name("Read")
                         .description("Read and return the contents of a file")
                         .parameters(FunctionParameters.builder()
-                                .putAdditionalProperty("type", JsonValue.from("string"))
+                                .putAdditionalProperty("type", JsonValue.from("object"))
                                 .putAdditionalProperty("properties", JsonValue.from(Map.of("file_path",
                                         Map.of("type",
                                                 "string", "description",
@@ -55,41 +54,69 @@ public class Main {
                                 .build())
                         .build()
                 ).build();
-        ChatCompletion response = client.chat().completions().create(
-                ChatCompletionCreateParams.builder()
-                        .model("anthropic/claude-haiku-4.5")
-                        .addUserMessage(prompt)
-                        .tools(List.of(readTool))
-                        .build()
-        );
 
-        if (response.choices().isEmpty()) {
-            throw new RuntimeException("no choices in response");
-        }
+        List<ChatCompletionMessageParam> messages = new ArrayList<>();
+        messages.add(ChatCompletionMessageParam.ofUser(ChatCompletionUserMessageParam.builder().content(prompt).build()));
 
-        // You can use print statements as follows for debugging, they'll be visible when running tests.
-        System.err.println("Logs from your program will appear here!");
+        int count = 0;
+        while(true){
+            count++;
+            ChatCompletion response = client.chat().completions().create(
+                    ChatCompletionCreateParams.builder()
+                            .model("anthropic/claude-haiku-4.5")
+                            .messages(messages)
+                            .tools(List.of(readTool))
+                            .build()
+            );
+            if (response.choices().isEmpty()) {
+                throw new RuntimeException("no choices in response");
+            }
+            ChatCompletionAssistantMessageParam.Builder assistantMessageParamBuilder = ChatCompletionAssistantMessageParam
+                    .builder();
 
-        Optional<List<ChatCompletionMessageToolCall>> OptTool = response.choices().get(0).message().toolCalls();
-        if(OptTool.isPresent()){
-            for(ChatCompletionMessageToolCall toolCall : OptTool.get()){
+            if(response.choices().get(0).message().content().isPresent()){
+//                System.out.println(count + " response : " + response.choices().get(0).message().content().get());
+                assistantMessageParamBuilder.content(response.choices().get(0).message().content().get());
+
+            }
+
+            if(response.choices().get(0).message().toolCalls().isPresent()){
+                assistantMessageParamBuilder.toolCalls(response.choices().get(0).message().toolCalls().get());
+            }
+
+            messages.add(ChatCompletionMessageParam.ofAssistant(assistantMessageParamBuilder.build()));
+
+
+            Optional<List<ChatCompletionMessageToolCall>> OptTool = response.choices().get(0).message().toolCalls();
+            if(OptTool.isEmpty() || OptTool.get().isEmpty()) {
+                System.out.print(response.choices().get(0).message().content().orElse(""));
+                break;
+            }
+            for(ChatCompletionMessageToolCall toolCall : OptTool.get()) {
                 String functionName = toolCall.function().name();
-                switch (functionName){
-                    case "Read":
-                        ObjectMapper mapper = new ObjectMapper();
-                        JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
-                        String filename = toolCallArgs.findValue("parameter").textValue();
-                        System.out.println(FileReadToolCall.readFile(filename));
+                if (functionName.equalsIgnoreCase("read")) {
+                    ObjectMapper mapper = new ObjectMapper();
+                    JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
+//                    System.out.println("Tool call args : " + toolCallArgs);
+                    String filename = toolCallArgs.findValue("file_path").textValue();
+                    String toolCallResult = FileReadToolCall.readFile(filename);
+//                    System.out.println("Tool call result : " + toolCallResult);
+                    ChatCompletionToolMessageParam toolMsg = ChatCompletionToolMessageParam.builder()
+                            .toolCallId(toolCall.id())
+                            .content(toolCallResult)
+                            .build();
 
-                    default:
-                        break;
+                    messages.add(ChatCompletionMessageParam.ofTool(toolMsg));
+
+                }else{
+//                    System.out.println("DIFFERENT TOOL CALL -" + functionName);
                 }
             }
-        }else {
-            // TODO: Uncomment the line below to pass the first stage
-            System.out.print(response.choices().get(0).message().content().orElse(""));
+                                    }
+//            System.out.println(count + " Messages : " + messages);
+
+//            if(count>=2) break;
         }
     }
-}
 
 
