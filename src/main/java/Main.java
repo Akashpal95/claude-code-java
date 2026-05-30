@@ -1,4 +1,3 @@
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.client.OpenAIClient;
@@ -8,12 +7,11 @@ import com.openai.models.FunctionDefinition;
 import com.openai.models.FunctionParameters;
 import com.openai.models.chat.completions.*;
 
-import javax.swing.text.html.Option;
 import java.io.IOException;
 import java.util.*;
 
 public class Main {
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws IOException, InterruptedException {
         if (args.length < 2 || !"-p".equals(args[0])) {
             System.err.println("Usage: program -p <prompt>");
             System.exit(1);
@@ -71,6 +69,21 @@ public class Main {
 
                 ).build();
 
+        ChatCompletionTool bashTool = ChatCompletionTool.builder()
+                .type(JsonValue.from("function"))
+                .function(FunctionDefinition.builder()
+                        .name("Bash")
+                        .description("Execute a shell command")
+                        .parameters(
+                                FunctionParameters.builder()
+                                        .putAdditionalProperty("type", JsonValue.from("object"))
+                                        .putAdditionalProperty("properties", JsonValue.from(Map.of("command",
+                                                Map.of("type", "string", "description", "The command to execute"))))
+                                        .putAdditionalProperty("required", JsonValue.from(List.of("command")))
+                                        .build()
+                        ).build()
+        ).build();
+
 
         List<ChatCompletionMessageParam> messages = new ArrayList<>();
         messages.add(ChatCompletionMessageParam.ofUser(ChatCompletionUserMessageParam.builder().content(prompt).build()));
@@ -82,7 +95,7 @@ public class Main {
                     ChatCompletionCreateParams.builder()
                             .model("anthropic/claude-haiku-4.5")
                             .messages(messages)
-                            .tools(List.of(readTool, writeTool))
+                            .tools(List.of(readTool, writeTool, bashTool))
                             .build()
             );
             if (response.choices().isEmpty()) {
@@ -116,7 +129,7 @@ public class Main {
                     JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
 //                    System.out.println("Tool call args : " + toolCallArgs);
                     String filename = toolCallArgs.findValue("file_path").textValue();
-                    String toolCallResult = FileReadToolCall.readFile(filename);
+                    String toolCallResult = FileToolCall.readFile(filename);
 //                    System.out.println("Tool call result : " + toolCallResult);
                     ChatCompletionToolMessageParam toolMsg = ChatCompletionToolMessageParam.builder()
                             .toolCallId(toolCall.id())
@@ -128,15 +141,26 @@ public class Main {
                 }else if(functionName.equalsIgnoreCase("write")){
                     ObjectMapper mapper = new ObjectMapper();
                     JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
-                    System.out.println("Tool call args : " + toolCallArgs);
+//                    System.out.println("Tool call args : " + toolCallArgs);
                     String filename = toolCallArgs.findValue("file_path").textValue();
                     String content = toolCallArgs.findValue("content").textValue();
-                    String toolCallResult = FileReadToolCall.writeFile(filename, content);
+                    String toolCallResult = FileToolCall.writeFile(filename, content);
                     ChatCompletionToolMessageParam toolMsg = ChatCompletionToolMessageParam.builder()
                             .toolCallId(toolCall.id())
                             .content(toolCallResult)
                             .build();
 
+                    messages.add(ChatCompletionMessageParam.ofTool(toolMsg));
+                }else if(functionName.equalsIgnoreCase("bash")){
+                    ObjectMapper mapper = new ObjectMapper();
+                    JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
+                    System.out.println("Tool call args : " + toolCallArgs);
+                    String command = toolCallArgs.findValue("command").textValue();
+                    String toolCallResult = BashToolCall.execBash(command);
+                    ChatCompletionToolMessageParam toolMsg = ChatCompletionToolMessageParam.builder()
+                            .toolCallId(toolCall.id())
+                            .content(toolCallResult)
+                            .build();
                     messages.add(ChatCompletionMessageParam.ofTool(toolMsg));
                 }
             }

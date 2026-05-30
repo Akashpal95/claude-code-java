@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 
-public class FileReadToolCall {
+public class FileToolCall {
     public static byte[] readFileBytes(String filePath) throws IOException {
         return Files.readAllBytes(Path.of(filePath));
     }
