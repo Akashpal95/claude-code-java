@@ -55,6 +55,23 @@ public class Main {
                         .build()
                 ).build();
 
+        ChatCompletionTool writeTool = ChatCompletionTool.builder()
+                .type(JsonValue.from("function"))
+                .function(FunctionDefinition.builder()
+                        .name("Write")
+                        .description("Write contents to a file and return success or failure")
+                        .parameters(FunctionParameters.builder()
+                                .putAdditionalProperty("type", JsonValue.from("object"))
+                                .putAdditionalProperty("properties", JsonValue.from(Map.of("file_path",
+                                        Map.of("type", "string", "description", "The path of the file to write to"), "content",
+                                        JsonValue.from(Map.of("type", "string", "description","The content to write to the file")))))
+                                .putAdditionalProperty("required", JsonValue.from(List.of("file_path", "content")))
+                                .build()
+                        ).build()
+
+                ).build();
+
+
         List<ChatCompletionMessageParam> messages = new ArrayList<>();
         messages.add(ChatCompletionMessageParam.ofUser(ChatCompletionUserMessageParam.builder().content(prompt).build()));
 
@@ -65,7 +82,7 @@ public class Main {
                     ChatCompletionCreateParams.builder()
                             .model("anthropic/claude-haiku-4.5")
                             .messages(messages)
-                            .tools(List.of(readTool))
+                            .tools(List.of(readTool, writeTool))
                             .build()
             );
             if (response.choices().isEmpty()) {
@@ -108,15 +125,23 @@ public class Main {
 
                     messages.add(ChatCompletionMessageParam.ofTool(toolMsg));
 
-                }else{
-//                    System.out.println("DIFFERENT TOOL CALL -" + functionName);
+                }else if(functionName.equalsIgnoreCase("write")){
+                    ObjectMapper mapper = new ObjectMapper();
+                    JsonNode toolCallArgs = mapper.readTree(toolCall.function().arguments());
+                    System.out.println("Tool call args : " + toolCallArgs);
+                    String filename = toolCallArgs.findValue("file_path").textValue();
+                    String content = toolCallArgs.findValue("content").textValue();
+                    String toolCallResult = FileReadToolCall.writeFile(filename, content);
+                    ChatCompletionToolMessageParam toolMsg = ChatCompletionToolMessageParam.builder()
+                            .toolCallId(toolCall.id())
+                            .content(toolCallResult)
+                            .build();
+
+                    messages.add(ChatCompletionMessageParam.ofTool(toolMsg));
                 }
             }
-                                    }
-//            System.out.println(count + " Messages : " + messages);
-
-//            if(count>=2) break;
         }
     }
+}
 
 

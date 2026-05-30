@@ -13,4 +13,28 @@ public class FileReadToolCall {
 
         return Files.readString(cwd.resolve(filePath).toAbsolutePath());
     }
+    public static String writeFile(String filePath, String content) {
+        try {
+            Path path = Path.of(filePath);
+
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+
+            Files.writeString(path, content);
+
+            return "{\"ok\":true,\"file_path\":\"" + escapeJson(filePath) + "\",\"message\":\"File written successfully\"}";
+        } catch (Exception e) {
+            return "{\"ok\":false,\"file_path\":\"" + escapeJson(filePath) + "\",\"error\":\"" + escapeJson(e.getMessage()) + "\"}";
+        }
+    }
+    private static String escapeJson(String s) {
+        return s
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
 }
